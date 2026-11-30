@@ -2,12 +2,10 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from importlib import import_module
-from pathlib import Path
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 
 from .config import configure_logging, get_settings
 from .routers import categories, orders, products
@@ -23,15 +21,6 @@ app = FastAPI(
 app.include_router(categories.router)
 app.include_router(products.router)
 app.include_router(orders.router)
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-FRONTEND_INDEX = PROJECT_ROOT / "index.html"
-FRONTEND_STYLES = PROJECT_ROOT / "styles.css"
-FRONTEND_SCRIPT = PROJECT_ROOT / "app.js"
-FRONTEND_IMAGES = PROJECT_ROOT / "images"
-
-app.mount("/images", StaticFiles(directory=FRONTEND_IMAGES), name="images")
-
 
 app.add_middleware(
     CORSMiddleware,
@@ -94,16 +83,3 @@ if integrity_error is not None:
     app.add_exception_handler(integrity_error, handle_integrity_error)
 
 
-@app.get("/", include_in_schema=False)
-def read_root() -> FileResponse:
-    return FileResponse(FRONTEND_INDEX, media_type="text/html")
-
-
-@app.get("/styles.css", include_in_schema=False)
-def serve_stylesheet() -> FileResponse:
-    return FileResponse(FRONTEND_STYLES, media_type="text/css")
-
-
-@app.get("/app.js", include_in_schema=False)
-def serve_frontend_script() -> FileResponse:
-    return FileResponse(FRONTEND_SCRIPT, media_type="application/javascript")
