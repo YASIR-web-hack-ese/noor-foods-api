@@ -1,68 +1,109 @@
-from typing import Annotated
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from importlib import import_module
+from pathlib import Path
 
-from fastapi import FastAPI, Query, Response, status
+from fastapi import FastAPI, Request, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from . import crud
-from .dependencies import ProductDep, SessionDep
-from .models import Category, Product, ProductCreate, ProductRead, ProductUpdate
+from .config import configure_logging, get_settings
+from .routers import categories, orders, products
+
+configure_logging(debug=get_settings().debug)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Noor Foods API",
     description="Products, orders and stock for Noor Foods.",
 )
 
+app.include_router(categories.router)
+app.include_router(products.router)
+app.include_router(orders.router)
 
-@app.get("/")
-def read_root() -> dict[str, str]:
-    return {"app": "Noor Foods API", "docs": "/docs"}
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+FRONTEND_INDEX = PROJECT_ROOT / "index.html"
+FRONTEND_STYLES = PROJECT_ROOT / "styles.css"
+FRONTEND_SCRIPT = PROJECT_ROOT / "app.js"
+FRONTEND_IMAGES = PROJECT_ROOT / "images"
+
+app.mount("/images", StaticFiles(directory=FRONTEND_IMAGES), name="images")
 
 
-@app.get("/categories")
-def list_categories(session: SessionDep) -> list[Category]:
-    return crud.list_categories(session)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
-@app.get("/products", response_model=list[ProductRead])
-def list_products(
-    session: SessionDep,
-    category_id: int | None = None,
-    search: str | None = None,
-    in_stock: bool | None = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[Product]:
-    return crud.list_products(
-        session,
-        category_id=category_id,
-        search=search,
-        in_stock=in_stock,
-        limit=limit,
-        offset=offset,
+@app.middleware("http")
+async def log_requests(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    start_time = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        process_time = (time.perf_counter() - start_time) * 1000
+        logger.exception(
+            "%s %s failed after %.2fms",
+            request.method,
+            request.url.path,
+            process_time,
+        )
+        raise
+
+    process_time = (time.perf_counter() - start_time) * 1000
+    logger.info(
+        "%s %s completed in %.2fms with status code %s",
+        request.method,
+        request.url.path,
+        process_time,
+        response.status_code,
+    )
+    return response
+
+
+def handle_integrity_error(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    logger.warning(
+        "Integrity error on %s: %s", request.url.path, getattr(exc, "orig", exc)
+    )
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={
+            "detail": "This conflicts with existing data, such as a "
+            "duplicate value or a row that is still in use."
+        },
     )
 
 
-@app.get("/products/{product_id}", response_model=ProductRead)
-def get_product(product: ProductDep) -> Product:
-    return product
+try:
+    integrity_error = import_module("sqlalchemy.exc").IntegrityError
+except ModuleNotFoundError:
+    integrity_error = None
+
+if integrity_error is not None:
+    app.add_exception_handler(integrity_error, handle_integrity_error)
 
 
-@app.post(
-    "/products",
-    response_model=ProductRead,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_product(payload: ProductCreate, session: SessionDep) -> Product:
-    return crud.create_product(session, payload)
+@app.get("/", include_in_schema=False)
+def read_root() -> FileResponse:
+    return FileResponse(FRONTEND_INDEX, media_type="text/html")
 
 
-@app.patch("/products/{product_id}", response_model=ProductRead)
-def update_product(
-    product: ProductDep, payload: ProductUpdate, session: SessionDep
-) -> Product:
-    return crud.update_product(session, product, payload)
+@app.get("/styles.css", include_in_schema=False)
+def serve_stylesheet() -> FileResponse:
+    return FileResponse(FRONTEND_STYLES, media_type="text/css")
 
 
-@app.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_product(product: ProductDep, session: SessionDep) -> Response:
-    crud.delete_product(session, product)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@app.get("/app.js", include_in_schema=False)
+def serve_frontend_script() -> FileResponse:
+    return FileResponse(FRONTEND_SCRIPT, media_type="application/javascript")

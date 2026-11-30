@@ -59,3 +59,6 @@ def update_product(
 def delete_product(session: Session, product: Product) -> None:
     session.delete(product)
     session.commit()
+
+def get_category(session: Session, category_id: int) -> Category | None:
+    return session.get(Category, category_id)

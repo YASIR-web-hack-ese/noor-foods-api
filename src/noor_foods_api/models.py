@@ -12,7 +12,6 @@ ProductName = Annotated[
     StringConstraints(strip_whitespace=True, min_length=2),
 ]
 
-
 class Category(SQLModel, table=True):
     __tablename__ = "categories"
 
