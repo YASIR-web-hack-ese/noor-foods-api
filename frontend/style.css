@@ -1,0 +1,29 @@
+.glass-header {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.product-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.product-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 30px -14px rgba(15, 23, 42, 0.2);
+}
+
+.cart-drawer {
+  transform: translateX(100%);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cart-drawer.is-open {
+  transform: translateX(0);
+}
+
+.cat-pill.is-active {
+  background-color: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}

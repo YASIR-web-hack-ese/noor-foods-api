@@ -2,13 +2,15 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from importlib import import_module
+from pathlib import Path
 
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from .config import configure_logging, get_settings
-from .routers import categories, orders, products
+from .routers import categories, images, orders, products
 
 configure_logging(debug=get_settings().debug)
 logger = logging.getLogger(__name__)
@@ -21,6 +23,7 @@ app = FastAPI(
 app.include_router(categories.router)
 app.include_router(products.router)
 app.include_router(orders.router)
+app.include_router(images.router)
 
 app.add_middleware(
     CORSMiddleware,
@@ -81,5 +84,13 @@ except ModuleNotFoundError:
 
 if integrity_error is not None:
     app.add_exception_handler(integrity_error, handle_integrity_error)
+
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+if FRONTEND_DIR.is_dir():
+    app.mount(
+        "/",
+        StaticFiles(directory=FRONTEND_DIR, html=True),
+        name="frontend",
+    )
 
 
